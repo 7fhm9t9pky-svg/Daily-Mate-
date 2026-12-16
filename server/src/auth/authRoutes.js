@@ -29,6 +29,14 @@ authRouter.post('/signup', async (req, res) => {
     createdAt: new Date().toISOString()
   };
   await db.createUser(user);
+  // Nuovo utente: parte da sola Home + Impostazioni e aggiunge i moduli che
+  // vuole. Gli utenti gia' esistenti non hanno questa chiave e mantengono
+  // la visibilita' di prima (grandfathering lato app).
+  await db.setValue(user.id, 'moduleprefs', {
+    version: 1, newUser: true, onboarded: false,
+    enabled: ['home', 'settings'],
+    order: ['home', 'calendar', 'alerts', 'documents', 'contacts', 'groups', 'finance', 'activity', 'settings', 'admin']
+  });
   const token = signToken({ sub: user.id });
   res.json({ token, user: pub(user) });
 });
@@ -45,6 +53,15 @@ authRouter.post('/login', (req, res) => {
 
 authRouter.get('/me', requireAuth, (req, res) => {
   const user = db.findUserById(req.userId);
+  if (!user) return res.status(404).json({ error: 'Utente non trovato' });
+  res.json({ user: pub(user) });
+});
+
+/** Aggiorna il nome scelto mostrato nei saluti (lo username resta quello del login). */
+authRouter.patch('/me', requireAuth, async (req, res) => {
+  const displayName = String(req.body?.displayName ?? '').trim().slice(0, 60);
+  if (!displayName) return res.status(400).json({ error: 'Nome vuoto' });
+  const user = await db.setDisplayName(req.userId, displayName);
   if (!user) return res.status(404).json({ error: 'Utente non trovato' });
   res.json({ user: pub(user) });
 });

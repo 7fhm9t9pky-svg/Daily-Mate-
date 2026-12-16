@@ -77,7 +77,7 @@ export class FinanceModule extends Module {
   #flush() {
     const st = this._pending; if (!st) return;
     this._pending = null; clearTimeout(this._timer);
-    this.app.storage.set(STATE_KEY, { ov: st.ov, fm: st.fm, jobs: st.jobs, exp: st.exp, custom: st.custom, work: st.work, wealth: st.wealth, cfg: st.cfg, cur: st.cur, snap: st.snap, fixed: st.fixed });
+    this.app.storage.set(STATE_KEY, { ov: st.ov, fm: st.fm, jobs: st.jobs, exp: st.exp, custom: st.custom, work: st.work, wealth: st.wealth, cfg: st.cfg, cur: st.cur, snap: st.snap, fixed: st.fixed, sheetPrefs: st.sheetPrefs });
   }
 
   async getView(arg) {
@@ -156,7 +156,7 @@ export class FinanceModule extends Module {
         if (def.key === 'patrimonio') {
           out.points = monthly(m => b.num(4, 'B' + (29 + m)));
           if (b.useWealth()) await b.loadRates();
-          out.head = { value: b.useWealth() ? b.wealthTotals('EUR').total : b.num(0, 'A6'), sub: 'oggi' };
+          out.head = { value: b.useWealth() ? b.wealthTotals().total : b.num(0, 'A6'), sub: 'oggi' };
         } else if (def.key === 'investimenti') {
           for (let r = 51; r <= 1000; r++) { const v = b.num(4, 'B' + r); if (v != null) out.points.push({ l: b.fmt(b.shown(4, 'A' + r), b.sheets[4].fmt['A' + r] || 'd/m'), v }); }
           out.points = out.points.slice(-14);
@@ -164,7 +164,7 @@ export class FinanceModule extends Module {
         } else if (def.key === 'entrate') out.points = monthly(m => tot(22 + m, 'D', 'B', 'C'));
         else if (def.key === 'uscite') out.points = monthly(m => tot(22 + m, 'G', 'E', 'F'));
         else if (def.key === 'guadagno') out.points = monthly(m => { const e = tot(22 + m, 'D', 'B', 'C'), u = tot(22 + m, 'G', 'E', 'F'); return e == null && u == null ? null : (e || 0) - (u || 0); });
-        else if (def.key === 'contoke') {
+        else if (def.key === 'contoke' && b.app?.isOwner?.()) {
           for (let r = 2; r <= 1000; r++) { const v = b.num(7, 'B' + r); if (v != null) out.points.push({ l: b.fmt(b.shown(7, 'A' + r), b.sheets[7].fmt['A' + r] || 'd/m'), v }); }
         }
         // grafici mensili: il valore in evidenza e' quello del mese corrente (se c'e'), altrimenti l'ultimo inserito
@@ -209,8 +209,8 @@ export class FinanceModule extends Module {
       const s = (b.num(5, x + r) || 0) + (b.num(5, y + r) || 0);
       return s || null;
     };
-    let patr = b.num(0, 'A6');
-    if (b.useWealth()) { await b.loadRates(); patr = b.wealthTotals('EUR').total; }      // utenti: dalla pagina Patrimonio
+    let patr = b.num(0, 'A6'), patrCur = 'EUR';
+    if (b.useWealth()) { await b.loadRates(); patrCur = b.st.wealth.base || 'EUR'; patr = b.wealthTotals(patrCur).total; }   // utenti: pagina Patrimonio, nella valuta base scelta
     const P = Array.from({ length: 12 }, (_, k) => b.num(4, 'B' + (29 + k)));
     const E = Array.from({ length: 12 }, (_, k) => tot(22 + k, 'D', 'B', 'C'));
     const U = Array.from({ length: 12 }, (_, k) => tot(22 + k, 'G', 'E', 'F'));
@@ -223,7 +223,7 @@ export class FinanceModule extends Module {
       uscite: m > 0 ? pct(U[m], U[m - 1]) : null
     };
     return {
-      patrimonio: patr, investPct: b.num(2, 'K2'),
+      patrimonio: patr, patrimonioCurrency: patrCur, investPct: b.num(2, 'K2'),
       series: { patrimonio: P, investimenti: W.slice(-14), entrate: E, uscite: U },
       month: { entrate: E[m], uscite: U[m] }, scores
     };

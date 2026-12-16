@@ -4,6 +4,8 @@ import { MES } from '../finance/LavoroBook.js';
 import { fmtShort, relative, todayIso } from '../../core/dates.js';
 import { eur, pct } from '../../core/format.js';
 import { spark } from '../../ui/charts.js';
+import { enableListDnD } from '../../core/dndList.js';
+import { money } from '../finance/wealth.js';
 
 const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
@@ -19,21 +21,38 @@ class HomeView extends Component {
     el.className = 'page home';
     const app = this.m.app, name = app.displayName(), welcome = app.ui?.welcome || '';
     const show = id => !app.isHidden(id), nm = (id, d) => app.label?.(id) || d;
+    const catalog = app.moduleCatalog();
+    const enabled = catalog.filter(c => show(c.id) && c.id !== 'home' && c.id !== 'settings' && c.id !== 'admin');
+    const order = app.modulePrefs?.order || [];
+    enabled.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+    const available = catalog.filter(c => !show(c.id) && c.removable !== false);
+    const onboard = app.modulePrefs && !app.modulePrefs.onboarded && !app.modulePrefs.grandfathered;
+    const tile = c => {
+      if (c.id === 'calendar') return `<div class="big-tile mod-tile" data-drag-id="calendar"><button class="mod-open" data-go="calendar"><h3>${esc(nm('calendar', 'Calendario'))}</h3><div class="bits" id="h-cal"></div></button><button class="mod-x" data-nodrag data-remove="calendar" aria-label="Nascondi modulo">×</button></div>`;
+      if (c.id === 'alerts') return `<div class="big-tile mod-tile" data-drag-id="alerts"><button class="mod-open" data-go="alerts"><h3>${esc(nm('alerts', 'Avvisi'))}</h3><div class="bits" id="h-alerts"></div></button><button class="mod-x" data-nodrag data-remove="alerts" aria-label="Nascondi modulo">×</button></div>`;
+      if (c.id === 'finance') return `<div class="big-tile mod-tile" data-drag-id="finance"><button class="mod-open" data-go="finance"><h3>${esc(nm('finance', 'Finanze'))}</h3><div id="h-fin"></div></button><button class="mod-x" data-nodrag data-remove="finance" aria-label="Nascondi modulo">×</button></div>`;
+      return `<div class="big-tile mod-tile" data-drag-id="${c.id}"><button class="mod-open" data-go="${c.id}"><h3>${c.icon} ${esc(nm(c.id, c.title))}</h3><div class="sub">${esc(c.desc)}</div></button><button class="mod-x" data-nodrag data-remove="${c.id}" aria-label="Nascondi modulo">×</button></div>`;
+    };
     el.innerHTML = `
       <div class="hero"><h1>Ciao${name ? ' ' + esc(name) : ''}</h1>${welcome ? `<p>${esc(welcome)}</p>` : ''}</div>
+      ${show('finance')
+        ? `<button class="patrimonio-card" data-go="finance/0"><span class="pc-label">Totale del Patrimonio</span><span class="pc-value" id="h-patr">…</span><span class="pc-sub" id="h-patr-sub">Conti, investimenti e da incassare</span></button>`
+        : `<div class="patrimonio-card placeholder"><span class="pc-label">Totale del Patrimonio</span><span class="pc-sub">Aggiungi Conti e patrimonio per vedere qui il tuo totale, nella valuta che scegli.</span><button class="btn primary" data-add="finance">Aggiungi Conti e patrimonio</button></div>`}
+      ${onboard ? `<div class="onboard"><h2>Parti da qui, con calma 🌿</h2><p>La tua Home è vuota apposta: aggiungi solo i moduli che ti servono, quando ti servono. Puoi nasconderli in ogni momento senza perdere i dati, e riordinarli tenendoli premuti e trascinandoli.</p><button class="btn" data-onboard-done>Ho capito</button></div>` : ''}
       <div class="quick">${[['calendar', 'calendar', 'Evento', '📅'], ['alerts', 'alerts', 'Scadenza', '⏰'], ['notes', 'alerts/notes', 'Nota', '📝'], ['documents', 'documents', 'Documento', '📄'], ['contacts', 'contacts', 'Contatto', '👤']].filter(([, path]) => show(path.split('/')[0])).map(([k, path, l, ic]) => `<button data-q="${k}" data-path="${path}"><i>${ic}</i><span>${l}</span></button>`).join('')}</div>
-      <div class="home-grid">
-        ${show('calendar') ? `<button class="big-tile" data-go="calendar"><h3>${esc(nm('calendar', 'Calendario'))}</h3><div class="bits" id="h-cal"></div></button>` : ''}
-        ${show('alerts') ? `<button class="big-tile" data-go="alerts"><h3>${esc(nm('alerts', 'Avvisi'))}</h3><div class="bits" id="h-alerts"></div></button>` : ''}
-        ${show('finance') ? `<button class="big-tile accent" data-go="finance"><h3>${esc(nm('finance', 'Finanze'))}</h3><div id="h-fin"></div></button>` : ''}
-      </div>
+      ${enabled.length ? `<div class="home-grid" id="h-mods">${enabled.map(tile).join('')}</div>` : ''}
       ${show('finance') ? `<button class="big-tile fc-home" data-go="finance/forecast" hidden><h3>Prospettiva di fine mese</h3><div id="h-fc"></div></button>` : ''}
       ${show('activity') ? `<div class="sec-head"><h2 class="s">${esc(nm('activity', 'Attività'))}</h2><button class="link" data-go="activity">Vedi tutto ›</button></div>
       <div class="mini-grid" id="h-mini"></div>` : ''}
       ${show('finance') ? `<h2 class="s">Come va questo mese</h2>
-      <div class="score" id="h-score"></div>` : ''}`;
+      <div class="score" id="h-score"></div>` : ''}
+      ${available.length ? `<h2 class="s">Aggiungi moduli</h2><div class="mod-gallery">${available.map(c => `<button class="mod-add" data-add="${c.id}"><span class="mod-i">${c.icon}</span><span><b>${esc(c.title)}</b><small>${esc(c.desc)}</small></span><span class="mod-plus">＋</span></button>`).join('')}</div>` : ''}`;
     el.querySelectorAll('[data-go]').forEach(b => { b.onclick = () => this.m.app.router.goTo(b.dataset.go); });
     el.querySelectorAll('[data-q]').forEach(b => { b.onclick = () => this.m.app.quickAdd(b.dataset.q, b.dataset.path); });
+    el.querySelectorAll('[data-add]').forEach(b => { b.onclick = async () => { await app.setModuleEnabled(b.dataset.add, true); await app.setOnboarded(); app.showModule('home'); }; });
+    el.querySelectorAll('[data-remove]').forEach(b => { b.onclick = async () => { await app.setModuleEnabled(b.dataset.remove, false); app.showModule('home'); }; });
+    el.querySelector('[data-onboard-done]')?.addEventListener('click', async () => { await app.setOnboarded(); app.showModule('home'); });
+    enableListDnD(el.querySelector('#h-mods'), { onReorder: async (id, ref, where) => { await app.reorderModules(id, ref, where); app.showModule('home'); } });
     el.querySelector('#h-score')?.addEventListener('click', e => {
       const d = e.target.closest('[data-m]')?.dataset.m;
       if (d) { this.month = (this.month + Number(d) + 12) % 12; this.#drawMonth(); }
@@ -42,7 +61,7 @@ class HomeView extends Component {
   }
 
   async afterMount() {
-    this.#drawCalendar(); this.#drawAlerts(); this.#drawForecast(); this.m.app.registry.get('finance')?.askDue?.();
+    if (this.el.querySelector('#h-cal')) this.#drawCalendar(); if (this.el.querySelector('#h-alerts')) this.#drawAlerts(); if (!this.m.app.isHidden('finance')) { this.#drawForecast(); this.m.app.registry.get('finance')?.askDue?.(); }
     await this.#drawMonth();
   }
 
@@ -72,13 +91,15 @@ class HomeView extends Component {
   }
 
   async #drawMonth() {
-    const fin = this.m.app.registry.get('finance');
+    const fin = this.m.app.isHidden('finance') ? null : this.m.app.registry.get('finance');
     const d = fin ? await fin.getHomeData(this.month) : null;
     const mese = MES[this.month][0].toUpperCase() + MES[this.month].slice(1);
     const fbox = this.el.querySelector('#h-fin');
     if (fbox) { if (!d) fbox.innerHTML = '<div class="sub">Dati non disponibili</div>';
-    else fbox.innerHTML = `<div class="sub">Patrimonio totale</div><div class="v">${eur(d.patrimonio)}</div>
+    else fbox.innerHTML = `<div class="sub">Apri conti e schede</div>
       <div class="sub">Andamento investimenti: ${pct(d.investPct)}</div>`; }
+    const pbox = this.el.querySelector('#h-patr');
+    if (pbox) pbox.textContent = d ? money(d.patrimonio, d.patrimonioCurrency || 'EUR') : '—';
 
     const act = this.m.app.registry.get('activity'), mini = this.el.querySelector('#h-mini');
     const cards = act && mini ? await act.getCards(8) : [];

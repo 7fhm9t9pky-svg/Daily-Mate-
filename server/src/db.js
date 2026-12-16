@@ -95,6 +95,12 @@ export const db = {
   bucket(name) { state[name] = state[name] || {}; return state[name]; },
   flush() { return persist(); },
   async createUser(user) { state.users[user.id] = user; await persist(); return user; },
+  async setDisplayName(userId, displayName) {
+    if (!state.users[userId]) return null;
+    state.users[userId].displayName = displayName;
+    await persist();
+    return state.users[userId];
+  },
 
   getValue(userId, key) { return state.kv[userId]?.[key] ?? null; },
   async setValue(userId, key, value) {

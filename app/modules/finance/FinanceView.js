@@ -6,6 +6,7 @@ import { TEMPLATES, TEMPLATE_GROUPS, templateById } from './templates.js';
 import { parseNum } from '../../core/format.js';
 import { money } from './wealth.js';
 import { enableTileDnD } from './dnd.js';
+import { BASE_SHEETS as BASE, SHEET_CATALOG, baseSheetVisible, visualOrder, reorderSheets } from './sheetPrefs.js';
 
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
@@ -34,7 +35,7 @@ const SHEET_INFO = [
   { title: 'Risparmi', head: b => [nice(b, 8, 'F1'), nice(b, 8, 'F2')] }
 ];
 
-export const BASE_SHEETS = [0, 1, 2, 4, 5, 8];   // cosa vede un utente normale se l'amministratore non ha scelto altro
+export const BASE_SHEETS = BASE;   // cosa vede un utente esistente se l'amministratore non ha scelto altro
 
 export function sheetTitle(book, i) {
   if (book.isCustom(i)) return book.customDef(i).name;
@@ -44,9 +45,13 @@ export function sheetTitle(book, i) {
 /** Schede "di fabbrica" visibili a questo utente (le pagine create da lui si vedono sempre). */
 export function sheetVisible(book, i) {
   if (book.isCustom(i)) return !book.customDef(i).deleted;
-  const app = book.app, allowed = app?.ui?.sheets;
-  if (i === 6 || i === 7) return !!app?.isOwner?.();   // Trading 212 e Conto KE: solo dell'amministratore
-  return allowed ? allowed.includes(i) : (app?.isOwner?.() ? true : BASE_SHEETS.includes(i));
+  const app = book.app;
+  return baseSheetVisible(i, {
+    isOwner: !!app?.isOwner?.(),
+    allowedByAdmin: app?.ui?.sheets || null,
+    prefs: book.st.sheetPrefs,
+    isNewUser: !!app?.modulePrefs?.newUser
+  });
 }
 
 /** Galleria "Nuova pagina": modelli pronti raggruppati + pagina vuota. Ritorna il modello scelto, 'blank' o null. */
@@ -125,13 +130,20 @@ export function tileHTML(book, i, first = false) {
 /** Cosa succede quando lasci un quadretto: `container` e' la pagina che contiene la griglia (null = Finanze). */
 export function dndHandlers(book, container, done, up = undefined) {
   return {
-    canDrag: i => book.isCustom(i),
+    // In Finanze si trascinano anche le schede base: cambia solo l'ordine
+    // visuale salvato, gli indici interni (e le formule) restano fermi.
+    canDrag: i => container === null ? true : book.isCustom(i),
     onDrop: (src, t) => {
       let ok = false;
-      if (t.zone === 'up') ok = book.moveCustom(src, up === undefined ? (container === 'fixed' ? 5 : book.parentOf(container) ?? null) : up);
-      else if (t.fixed) ok = book.moveCustom(src, 'fixed');
-      else if (t.zone === 'into') ok = book.moveCustom(src, t.i);
-      else ok = book.moveCustom(src, container, t.i, t.zone);
+      if (container === null && (t.zone === 'before' || t.zone === 'after' || (t.zone === 'into' && !book.isCustom(src)))) {
+        const all = visualOrder(book.topLevel().filter(i => sheetVisible(book, i)), book.st.sheetPrefs?.order);
+        book.setSheetOrder(reorderSheets(all, book.st.sheetPrefs?.order, src, t.i, t.zone === 'before' ? 'before' : 'after'));
+        ok = true;
+      }
+      else if (t.zone === 'up') ok = book.moveCustom(src, up === undefined ? (container === 'fixed' ? 5 : book.parentOf(container) ?? null) : up);
+      else if (t.fixed) ok = book.isCustom(src) && book.moveCustom(src, 'fixed');
+      else if (t.zone === 'into') ok = book.isCustom(src) && book.moveCustom(src, t.i);
+      else ok = book.isCustom(src) && book.moveCustom(src, container, t.i, t.zone);
       if (ok) done();
     }
   };
@@ -145,7 +157,7 @@ export class FinanceView extends Component {
     const el = document.createElement('section');
     el.className = 'page';
     const bk = this.book;
-    const ids = bk.topLevel().filter(i => sheetVisible(bk, i));
+    const ids = visualOrder(bk.topLevel().filter(i => sheetVisible(bk, i)), bk.st.sheetPrefs?.order);
     let fv = '—', fk = 'Fine mese e mese dopo, con i consigli';
     try { const F = forecast(bk); fv = F.usualDaily == null && !F.sure.length ? 'Registra qualche spesa' : new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(F.endMonth); fk = `Stima a fine ${F.month}`; } catch { /* dati incompleti */ }
     const fcTile = `<button class="sheet-tile fc-tile" data-fc="1"><h3>📈 Prospettiva</h3><div class="v">${esc(fv)}</div><div class="k">${esc(fk)}</div></button>`;
@@ -155,9 +167,16 @@ export class FinanceView extends Component {
     const tiles = ids.map((i, n) => tileHTML(bk, i, n === 0)).join('') + fcTile + (sheetVisible(bk, 5) ? '' : fixTile) + cfgTile + '<button class="sheet-tile add-tile" data-new="1"><h3>＋ Nuova pagina</h3><div class="k">Scegli un modello pronto o parti da zero</div></button>';
     const MES = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'], mi = new Date().getMonth();
     const pills = [bk.sheets[5] && sheetVisible(bk, 5) ? ['Movimenti', 5] : null, bk.sheets[0] && sheetVisible(bk, 0) ? ['Conti', 0] : null].filter(Boolean);
+    const visibleBase = SHEET_CATALOG.filter(c => bk.sheets[c.i] && sheetVisible(bk, c.i));
+    const hiddenBase = SHEET_CATALOG.filter(c => bk.sheets[c.i] && !sheetVisible(bk, c.i)
+      && !(bk.app?.ui?.sheets && !bk.app.ui.sheets.includes(c.i)));
+    const catalogHTML = (hiddenBase.length || visibleBase.length > 1) ? `<h2 class="s">Schede modello</h2>
+      <p class="fin-sub">Aggiungi le schede che ti servono e nascondi quelle che non usi: i dati restano. Tieni premuto un quadretto e trascinalo per riordinare.</p>
+      <div class="mod-gallery">${hiddenBase.map(c => `<button class="mod-add" data-sheet-add="${c.i}"><span class="mod-i">${c.icon}</span><span><b>${esc(sheetTitle(bk, c.i))}</b><small>${esc(c.desc)}</small></span><span class="mod-plus">＋</span></button>`).join('')}
+      ${visibleBase.filter(c => c.i !== 0).map(c => `<div class="mod-row"><span>${c.icon}</span><span class="grow"><b>${esc(sheetTitle(bk, c.i))}</b><small>Visibile</small></span><button class="btn" data-sheet-hide="${c.i}">Nascondi</button></div>`).join('')}</div>` : '';
     el.innerHTML = `<div class="seg fin-seg"><button class="on">Panoramica</button>${pills.map(([l, i]) => `<button data-open="${i}">${l}</button>`).join('')}</div>
       <div class="fin-month" hidden></div>
-      <p class="fin-sub">Tocca un quadretto per aprirlo. Con <b>＋ Nuova pagina</b> trovi modelli pronti: risparmio, casa, animali, auto, prestiti, scadenze…</p><div class="sheet-grid">${tiles}</div>`;
+      <p class="fin-sub">Tocca un quadretto per aprirlo. Con <b>＋ Nuova pagina</b> trovi modelli pronti: risparmio, casa, animali, auto, prestiti, scadenze…</p><div class="sheet-grid">${tiles}</div>${catalogHTML}`;
     if (bk.useWealth()) bk.loadRates().then(() => { const t = el.querySelector('.sheet-tile[data-i="0"] .v'); if (t) t.textContent = money(bk.wealthTotals().total, bk.st.wealth.base); });
     el.querySelectorAll('.sheet-tile[data-i]').forEach(t => { t.onclick = () => this.onOpen(+t.dataset.i); });
     el.querySelectorAll('[data-open]').forEach(b => { b.onclick = () => this.onOpen(+b.dataset.open); });
@@ -171,6 +190,8 @@ export class FinanceView extends Component {
     enableTileDnD(el.querySelector('.sheet-grid'), dndHandlers(bk, null, () => this.onMoved?.()));
     el.querySelector('[data-fc]').onclick = () => this.onOpen('forecast');
     el.querySelector('[data-cfg]').onclick = () => this.onOpen('config');
+    el.querySelectorAll('[data-sheet-add]').forEach(b => { b.onclick = () => { bk.setSheetEnabled(+b.dataset.sheetAdd, true, visibleBase.map(c => c.i)); this.onMoved?.(); }; });
+    el.querySelectorAll('[data-sheet-hide]').forEach(b => { b.onclick = () => { bk.setSheetEnabled(+b.dataset.sheetHide, false, visibleBase.map(c => c.i)); this.onMoved?.(); }; });
     el.querySelector('[data-new]').onclick = async () => {
       const d = await askNewPage(null); if (!d) return;
       this.onOpen(this.book.addCustom(d));

@@ -4,6 +4,8 @@ import { SettingsManager } from './SettingsManager.js';
 import { ThemeManager } from './ThemeManager.js';
 import { ModuleRegistry } from './ModuleRegistry.js';
 import { Router } from './Router.js';
+import { MODULE_CATALOG, catalogEntry, normalizeModulePrefs, reorderIds } from './modules.js';
+import { enableListDnD } from './dndList.js';
 
 /** Le 4 schede in basso e i selettori in alto (come nel modello): ogni scheda raggruppa pagine che gia' esistono. */
 const TABS = [
@@ -60,19 +62,33 @@ export class App {
     await this.theme.init();
     this.profile = (await this.settings.get('profile')) || {};
     this.selfUi = (await this.settings.get('selfui')) || {};   // scelte dell'utente (anche fatte con l'assistente): nomi e pagine nascoste
+    // Moduli aggiunti dall'utente: i nuovi utenti partono da sola Home+Impostazioni
+    // (preferenze create alla registrazione); chi non le ha e' un utente esistente
+    // e mantiene la visibilita' di prima (grandfathering). Admin mai ridotto.
+    this.rawModulePrefs = await this.storage.get('moduleprefs');
+    this.modulePrefs = normalizeModulePrefs(this.rawModulePrefs, { isAdmin: this.isAdmin() });
     for (const m of this.registry.list()) await m.init?.();
     this.renderNav();
     this.router.init();
   }
 
-  /** Nome mostrato nei saluti: quello scelto in Impostazioni, altrimenti quello dell'account. */
+  /**
+   * Nome mostrato nei saluti ("Ciao <nome>"): fonte unica = nome scelto
+   * dall'utente (displayName, modificabile in Impostazioni). Lo username
+   * serve solo per il login. Il vecchio profile.name viene preservato e
+   * ha la precedenza, cosi' il saluto esistente non cambia.
+   */
   displayName() {
-    return this.profile?.name || this.auth?.user?.displayName || this.auth?.user?.username || '';
+    return this.profile?.name || this.auth?.user?.displayName || '';
   }
 
   async setProfileName(name) {
+    name = String(name || '').trim();
     this.profile = { ...(this.profile || {}), name };
     await this.settings.set('profile', this.profile);
+    if (this.auth?.user) this.auth.user.displayName = name;
+    try { await this.auth?.api('/api/auth/me', { method: 'PATCH', body: JSON.stringify({ displayName: name }) }); }
+    catch { /* offline: resta salvato sul dispositivo e nelle impostazioni */ }
   }
 
   #wireDrawer() {
@@ -86,8 +102,54 @@ export class App {
 
   toggleDrawer(open) { this.drawerEl.classList.toggle('open', open); }
 
-  /** Pagine mostrate a questo utente (alcune possono essere nascoste dall'amministratore). */
-  isHidden(id) { return (this.ui.hidden || []).includes(id) || (id !== 'home' && id !== 'settings' && (this.selfUi?.hidden || []).includes(id)); }
+  /**
+   * Pagine mostrate a questo utente: deve essere un modulo aggiunto
+   * dall'utente (o grandfathered/admin), non nascosto dall'amministratore
+   * (vincolo superiore) ne' dalle scelte selfUi esistenti.
+   * Home e Impostazioni sono sempre visibili.
+   */
+  isEnabled(id) {
+    if (id === 'home' || id === 'settings') return true;
+    if (!this.modulePrefs) return true;
+    return this.modulePrefs.enabled.has(id);
+  }
+  isHidden(id) {
+    if (id !== 'home' && id !== 'settings' && !this.isEnabled(id)) return true;
+    return (this.ui.hidden || []).includes(id) || (id !== 'home' && id !== 'settings' && (this.selfUi?.hidden || []).includes(id));
+  }
+  /** Catalogo moduli aggiungibili da questo utente (registrati, non vietati dall'admin). */
+  moduleCatalog() {
+    return MODULE_CATALOG.filter(c => this.registry.get(c.id) && !(this.ui.hidden || []).includes(c.id));
+  }
+  async #saveModulePrefs() {
+    const p = this.modulePrefs;
+    this.rawModulePrefs = { version: 1, newUser: !!p.newUser, onboarded: p.onboarded, enabled: [...p.enabled], order: p.order };
+    await this.storage.set('moduleprefs', this.rawModulePrefs);
+  }
+  /** Aggiunge/rimuove un modulo: rimuovere nasconde soltanto, i dati restano. */
+  async setModuleEnabled(id, on) {
+    const entry = catalogEntry(id);
+    if (!entry || entry.removable === false || (this.ui.hidden || []).includes(id)) return false;
+    if (!this.modulePrefs) this.modulePrefs = normalizeModulePrefs(null, { isAdmin: this.isAdmin() });
+    if (on) this.modulePrefs.enabled.add(id); else this.modulePrefs.enabled.delete(id);
+    this.modulePrefs.grandfathered = false;
+    await this.#saveModulePrefs();
+    this.renderNav();
+    return true;
+  }
+  async setOnboarded() {
+    if (!this.modulePrefs || this.modulePrefs.onboarded) return;
+    this.modulePrefs.onboarded = true;
+    await this.#saveModulePrefs();
+  }
+  /** Riordina i moduli (trascinamento in menu/Home/Impostazioni) e persiste. */
+  async reorderModules(id, refId, where) {
+    if (!this.modulePrefs) this.modulePrefs = normalizeModulePrefs(null, { isAdmin: this.isAdmin() });
+    this.modulePrefs.order = reorderIds(this.modulePrefs.order, id, refId, where);
+    this.modulePrefs.grandfathered = false;
+    await this.#saveModulePrefs();
+    this.renderNav();
+  }
   label(id, fallback = '') { return this.ui.labels?.[id] || this.selfUi?.labels?.[id] || fallback; }
   moduleName(m) { return this.label(m.id, m.name); }
   async setSelfUi(next) {
@@ -98,7 +160,11 @@ export class App {
   isAdmin() { return !!this.auth?.user?.isAdmin; }                                   // permessi amministrativi (proprietario o visitatore)
   isOwner() { return !!this.auth?.user?.isOwner; }                                   // proprietario: unico a vedere i dati personali di Finanze
   roleLabel() { return this.isOwner() ? 'Amministratore' : this.isAdmin() ? 'Visitatore' : ''; }
-  visibleModules() { return this.registry.list().filter(m => !this.isHidden(m.id)); }
+  visibleModules() {
+    const order = this.modulePrefs?.order || [];
+    return this.registry.list().filter(m => !this.isHidden(m.id))
+      .sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+  }
 
   /** Applica una nuova configurazione dell'interfaccia (arriva dall'amministratore, anche mentre l'app e' aperta). */
   async applyUi(ui) {
@@ -146,11 +212,12 @@ export class App {
 
   renderNav() {
     this.navEl.innerHTML = `<h2>Daily Mate</h2>` + this.visibleModules().map(m => `
-      <button class="nav-item${m.id === this.activeModuleId ? ' is-active' : ''}" data-module="${m.id}">${esc(this.moduleName(m))}</button>`).join('')
+      <button class="nav-item${m.id === this.activeModuleId ? ' is-active' : ''}" data-module="${m.id}" data-drag-id="${m.id}" title="Tieni premuto per riordinare">${esc(this.moduleName(m))}</button>`).join('')
       + `<div class="nav-foot">${this.auth ? esc(this.displayName()) + (this.roleLabel() ? ` · <b>${this.roleLabel()}</b>` : '') : ''}</div>`;
     this.navEl.querySelectorAll('[data-module]').forEach(btn => {
       btn.onclick = () => { this.toggleDrawer(false); this.router.goTo(btn.dataset.module); };
     });
+    enableListDnD(this.navEl, { onReorder: (id, ref, where) => this.reorderModules(id, ref, where) });
   }
 
   async showModule(id, arg) {

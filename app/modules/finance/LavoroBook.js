@@ -38,7 +38,8 @@ export class LavoroBook {
       wealth: Object.assign({ base: 'EUR', items: [], credits: [], ov: {} }, saved?.wealth),     // "Patrimonio" degli utenti
       fixed: Object.assign({ done: {}, watch: {}, log: [] }, saved?.fixed || {}),     // spese fisse: scadenze gia' gestite e resoconto dei pagamenti
       snap: Object.assign({ m: {}, y: {}, last: null, inv: null }, saved?.snap || {}),       // patrimonio mese per mese / anno per anno (si ferma da solo quando il periodo finisce)
-      exp: Object.assign({ sel: { switch: true, cantiere: true }, from: '', to: '' }, saved?.exp || {})
+      exp: Object.assign({ sel: { switch: true, cantiere: true }, from: '', to: '' }, saved?.exp || {}),
+      sheetPrefs: saved?.sheetPrefs || null   // { enabled:[indici], order:[indici] } visibilita'/ordine visuale schede
     };
     migratePays(this.st.work, this.st.cfg.rate);                    // paghe nominate per lavoro
     this.onChange = onChange;
@@ -256,6 +257,21 @@ export class LavoroBook {
     sib.forEach((x, k) => { this.customDef(x).ord = k * 10; });
     this.commit();
     return true;
+  }
+
+  /** Attiva/nasconde una scheda base (nascondere non cancella dati ne' formule). */
+  setSheetEnabled(i, on, currentVisible) {
+    if (!this.st.sheetPrefs) this.st.sheetPrefs = { enabled: [...currentVisible], order: [] };
+    const set = new Set(this.st.sheetPrefs.enabled);
+    if (on) set.add(i); else set.delete(i);
+    this.st.sheetPrefs.enabled = [...set].sort((a, b) => a - b);
+    this.commit();
+  }
+  /** Salva l'ordine visuale delle schede (indici interni invariati). */
+  setSheetOrder(order) {
+    if (!this.st.sheetPrefs) this.st.sheetPrefs = { enabled: null, order: [] };
+    this.st.sheetPrefs.order = [...order];
+    this.commit();
   }
 
   addCustom({ name, parent = null, cols, total, tpl, params }) {

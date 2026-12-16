@@ -268,3 +268,13 @@ Resoconto spese fisse: ogni pagamento ha anche 'Cambia banca' (rimette i soldi s
 - Serve aver fatto **almeno un accesso a server acceso** sullo stesso telefono. Poi, a server spento, accedi con la solita password e puoi leggere e modificare calendario, avvisi, note, documenti, contatti e Finanze.
 - Gruppi, chat, assistente e cambi cambi/valute live richiedono il server (si vede l'ultima copia dove disponibile).
 - Le modifiche fatte offline restano in coda (cifrate) e partono da sole quando il server torna acceso; la pagina si ricarica con i dati aggiornati. Se lo stesso dato viene cambiato da due dispositivi vince l'ultima modifica che arriva al server.
+
+## Moduli a scelta: si parte dalla sola Home
+- **Nuovi utenti**: alla registrazione partono da **sola Home + Impostazioni** (preferenze `moduleprefs` salvate per utente). Dalla galleria "Aggiungi moduli" in Home (o da Impostazioni > I tuoi moduli) aggiungono documenti, conti/patrimonio e finanze, grafici, calendario/appuntamenti, avvisi/appunti, contatti e gruppi.
+- **Utenti esistenti e amministratore**: invariati. Chi non ha `moduleprefs` mantiene la visibilita' di prima; l'amministratore non viene mai ridotto dalle preferenze. Le pagine nascoste dall'amministratore restano un vincolo superiore.
+- **Nascondere non cancella**: rimuovere un modulo o una scheda lo nasconde soltanto, i dati restano.
+- **Riordino trascinando**: tieni premuto un modulo (Home, menu, Impostazioni) o un quadretto Finanze e trascinalo prima/dopo un altro. In Finanze cambia solo l'ordine visuale salvato (`sheetPrefs`): indici interni e formule restano fermi.
+- **Schede modello Finanze**: un nuovo utente parte da Conti e patrimonio e attiva le altre schede (ore lavoro, investimenti, storico, entrate/uscite e spese fisse, risparmi) dalla sezione "Schede modello"; le pagine create dai modelli pronti restano personalizzabili come prima.
+- **Home**: in testa "Ciao" + nome scelto (modificabile in Impostazioni, diverso dallo username del login); sotto, card separata **Totale del Patrimonio** nella valuta base scelta (se Conti/patrimonio non e' aggiunto, un invito ad aggiungerlo, non un totale a zero).
+- **Schede riservate**: Trading 212 e Conto KE sono solo del proprietario e vengono rimossi anche dal seed servito agli altri utenti (placeholder neutri agli indici 6/7, cosi' formule e indici restano allineati). Il seed completo del proprietario resta invariato.
+- **Test**: `cd server && npm test` (logica moduli/schede, seed pulito, multi-valuta).
