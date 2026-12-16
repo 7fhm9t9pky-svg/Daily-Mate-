@@ -13,7 +13,7 @@ const CFG = () => path.join(DATA_DIR(), 'assistant.json'), REQ = () => path.join
 export const PROVIDERS = {
   gemini: { label: 'Google Gemini (gratis)', kind: 'openai', base: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-flash', help: 'aistudio.google.com → “Get API key”' },
   groq: { label: 'Groq (gratis)', kind: 'openai', base: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile', help: 'console.groq.com → “API Keys”' },
-  openrouter: { label: 'OpenRouter (modelli gratuiti)', kind: 'openai', base: 'https://openrouter.ai/api/v1', model: 'meta-llama/llama-3.3-70b-instruct:free', help: 'openrouter.ai → “Keys” (scegli un modello che finisce con :free)' },
+  openrouter: { label: 'OpenRouter (modelli gratuiti)', kind: 'openai', base: 'https://openrouter.ai/api/v1', model: 'openrouter/free', help: 'openrouter.ai → “Keys” (il modello openrouter/free sceglie da solo un modello gratuito disponibile)' },
   anthropic: { label: 'Anthropic Claude (a pagamento)', kind: 'anthropic', base: 'https://api.anthropic.com', model: 'claude-haiku-5-5', help: 'console.anthropic.com → “API keys”' }
 };
 const ORDER = ['gemini', 'groq', 'openrouter', 'anthropic'];
@@ -25,6 +25,8 @@ const keys = () => {
   if (c.apiKey && !k.anthropic) k.anthropic = { apiKey: c.apiKey, model: c.model };
   if (process.env.ANTHROPIC_API_KEY) k.anthropic = { ...(k.anthropic || {}), apiKey: process.env.ANTHROPIC_API_KEY };
   for (const id of Object.keys(k)) if (!PROVIDERS[id] || !k[id]?.apiKey) delete k[id];
+  // Modelli gratuiti ritirati dai provider: se salvati in passato, passa al default attuale.
+  if (k.openrouter?.model === 'meta-llama/llama-3.3-70b-instruct:free') k.openrouter = { ...k.openrouter, model: PROVIDERS.openrouter.model };
   return k;
 };
 const baseOf = id => id === 'anthropic' ? (process.env.ANTHROPIC_API_BASE || PROVIDERS.anthropic.base) : (process.env[id.toUpperCase() + '_API_BASE'] || PROVIDERS[id].base);
@@ -80,18 +82,69 @@ export function fromOpenAI(j) {
   return { content, stop_reason: content.some(b => b.type === 'tool_use') ? 'tool_use' : 'end_turn' };
 }
 
-async function callProvider(id, conf, system, msgs) {
-  const P = PROVIDERS[id], model = conf.model || P.model;
+/** Timeout per singolo provider: senza, una richiesta appesa blocca l'assistente a tempo indeterminato. */
+export const providerTimeoutMs = () => Math.max(1000, Number(process.env.ASSISTANT_TIMEOUT_MS) || 30000);
+
+async function fetchTimeout(url, options) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), providerTimeoutMs());
+  try { return await fetch(url, { ...options, signal: ctl.signal }); }
+  catch (e) {
+    if (e?.name === 'AbortError') throw Object.assign(new Error('timeout'), { timeout: true });
+    throw e;
+  } finally { clearTimeout(t); }
+}
+
+export async function callProvider(id, conf, system, msgs, modelOverride) {
+  const P = PROVIDERS[id], model = modelOverride || conf.model || P.model;
   if (P.kind === 'anthropic') {
-    const r = await fetch(baseOf(id) + '/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': conf.apiKey, 'anthropic-version': '2023-06-01' }, body: JSON.stringify({ model, max_tokens: 1024, system, tools: TOOLS, messages: msgs }) });
+    const r = await fetchTimeout(baseOf(id) + '/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': conf.apiKey, 'anthropic-version': '2023-06-01' }, body: JSON.stringify({ model, max_tokens: 1024, system, tools: TOOLS, messages: msgs }) });
     const j = await r.json().catch(() => ({}));
-    return { ok: r.ok, status: r.status, msg: j?.error?.message, data: r.ok ? { content: j.content || [], stop_reason: j.stop_reason } : null };
+    return { ok: r.ok, status: r.status, model, msg: j?.error?.message, data: r.ok ? { content: j.content || [], stop_reason: j.stop_reason } : null };
   }
   const t = toOpenAI(system, TOOLS, msgs);
-  const r = await fetch(baseOf(id) + '/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + conf.apiKey }, body: JSON.stringify({ model, max_tokens: 1024, messages: t.messages, tools: t.tools }) });
+  const r = await fetchTimeout(baseOf(id) + '/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + conf.apiKey }, body: JSON.stringify({ model, max_tokens: 1024, messages: t.messages, tools: t.tools }) });
   const j = await r.json().catch(() => ({}));
   const em = Array.isArray(j) ? j[0]?.error?.message : j?.error?.message;
-  return { ok: r.ok, status: r.status, msg: em, data: r.ok ? fromOpenAI(j) : null };
+  return { ok: r.ok, status: r.status, model, msg: em, data: r.ok ? fromOpenAI(j) : null };
+}
+
+/** Errore da modello inesistente/ritirato (non da chiave o limite): vale la pena riprovare col default. */
+export const isModelError = r => r.status === 404 || (r.status === 400 && /model|not found|unavailable|does not exist|no endpoints/i.test(r.msg || ''));
+
+/**
+ * Prova i provider attivi in ordine. Se il modello salvato non esiste più, riprova
+ * una volta col modello default dello stesso provider prima di passare al successivo.
+ * Restituisce { data } oppure { error, status } con messaggio distinto per causa.
+ */
+export async function runAssistant(active, k, system, msgs) {
+  let last = '', auth = false, limit = false, timeout = false, modelGone = false;
+  for (const id of active) {
+    const tried = [k[id].model || PROVIDERS[id].model];
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const r = await callProvider(id, k[id], system, msgs, tried[attempt]);
+        if (r.ok) return { data: r.data };
+        console.error('Assistente', id, 'modello', r.model, 'status', r.status, String(r.msg || '').slice(0, 200));
+        if (isModelError(r) && tried[attempt] !== PROVIDERS[id].model && attempt === 0) { tried.push(PROVIDERS[id].model); continue; }
+        if (r.status === 401 || r.status === 403) auth = true;
+        else if (r.status === 429) limit = true;
+        else if (isModelError(r)) modelGone = true;
+        last = r.msg || `errore ${r.status}`;
+        break;
+      } catch (e) {
+        if (e?.timeout) { timeout = true; last = 'timeout'; console.error('Assistente', id, 'modello', tried[attempt], 'timeout dopo', providerTimeoutMs(), 'ms'); }
+        else { last = 'non raggiungibile'; console.error('Assistente', id, 'modello', tried[attempt], 'rete:', e.message); }
+        break;
+      }
+    }
+  }
+  const error = limit ? 'L\'assistente ha raggiunto il limite gratuito di oggi: riprova più tardi.'
+    : auth ? 'La chiave dell\'assistente non è valida: l\'amministratore deve ricontrollarla in Impostazioni.'
+    : timeout ? 'L\'assistente ci sta mettendo troppo a rispondere (timeout): riprova tra un minuto.'
+    : modelGone ? 'Il modello dell\'assistente non è più disponibile: l\'amministratore può cambiarlo in Impostazioni.'
+    : `Non riesco a raggiungere l\'assistente (${last}).`;
+  return { error, status: 502 };
 }
 
 export const assistantRoutes = [
@@ -115,16 +168,8 @@ export const assistantRoutes = [
     const msgs = Array.isArray(body?.messages) ? body.messages.slice(-30) : [];
     if (!msgs.length || JSON.stringify(msgs).length > 60000) return bad('Conversazione troppo lunga: inizia una nuova chat.');
     const system = SYSTEM + '\n\nContesto attuale:\n' + String(body?.context || '').slice(0, 3000);
-    let last = '', auth = false, limit = false;
-    for (const id of active) {      // se un servizio ha finito il limite o non risponde, prova il successivo
-      try {
-        const r = await callProvider(id, k[id], system, msgs);
-        if (r.ok) return { json: r.data };
-        if (r.status === 401 || r.status === 403) auth = true; else if (r.status === 429) limit = true;
-        last = r.msg || `errore ${r.status}`; console.error('Assistente', id, r.status, last);
-      } catch (e) { last = 'non raggiungibile'; console.error('Assistente', id, e.message); }
-    }
-    return bad(limit ? 'L\'assistente ha raggiunto il limite gratuito di oggi: riprova più tardi.' : auth ? 'La chiave dell\'assistente non è valida: l\'amministratore deve ricontrollarla.' : `Non riesco a raggiungere l\'assistente (${last}).`, 502);
+    const r = await runAssistant(active, k, system, msgs);
+    return r.data ? { json: r.data } : bad(r.error, r.status);
   } },
   { method: 'post', path: '/api/assistant/request', auth: 'user', handler: ({ userId, body }) => {
     const text = String(body?.text || '').trim().slice(0, 600); if (!text) return bad('Scrivi la richiesta');

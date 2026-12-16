@@ -38,6 +38,7 @@ export class Assistant {
     p.addEventListener('click', e => {
       const a = e.target.closest('[data-a]')?.dataset.a;
       if (a === 'close') this.close(); else if (a === 'new') { this.msgs = []; this.shown = []; this.draw(); }
+      else if (a === 'retry') { this.refreshStatus().then(() => this.setup()); }
       const s = e.target.closest('[data-sug]'); if (s) this.send(s.dataset.sug);
       const g = e.target.closest('[data-go]'); if (g) { this.app.router.goTo(g.dataset.go); this.close(); }
     });
@@ -45,12 +46,17 @@ export class Assistant {
     p.querySelector('form').onsubmit = e => { e.preventDefault(); const t = ta.value.trim(); if (t) { ta.value = ''; this.send(t); } };
     ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); p.querySelector('form').requestSubmit(); } });
     this.draw();
-    try { this.status = await this.app.auth.api('/api/assistant/status'); } catch { this.status = { enabled: false }; }
+    await this.refreshStatus();
     this.setup();
     ta.focus();
   }
 
   close() { this.panel?.remove(); this.panel = null; }
+
+  async refreshStatus() {
+    try { this.status = await this.app.auth.api('/api/assistant/status', { timeoutMs: 10000 }); }
+    catch (e) { this.status = { enabled: false, unreachable: !!e.network }; }
+  }
 
   setup() {
     const box = this.panel?.querySelector('.ai-setup'); if (!box) return;
@@ -59,6 +65,10 @@ export class Assistant {
     this.panel.querySelector('.ai-form').hidden = !st.enabled;
     if (st.enabled) return;
     const P = st.providers || [];
+    if (st.unreachable) {
+      box.innerHTML = `<p><b>Server non raggiungibile.</b> Controlla che Daily Mate sia acceso sul tuo PC e riprova.</p><button class="btn primary" data-a="retry">Riprova</button>`;
+      return;
+    }
     box.innerHTML = st.owner
       ? `<p><b>L'assistente non è ancora attivo.</b> Scegli un servizio (il primo è gratuito, senza carta di credito) e incolla la chiave: resta salvata solo sul tuo PC.</p>
          <select id="ai-prov">${P.map(x => `<option value="${esc(x.id)}">${esc(x.label)}</option>`).join('')}</select>
@@ -101,7 +111,7 @@ Pagine nascoste: ${[...(a.ui.hidden || []), ...(a.selfUi?.hidden || [])].join(',
     let wrote = false;
     try {
       for (let turn = 0; turn < 6; turn++) {
-        const r = await this.app.auth.api('/api/assistant/chat', { method: 'POST', body: JSON.stringify({ messages: this.msgs, context: this.context() }) });
+        const r = await this.app.auth.api('/api/assistant/chat', { method: 'POST', timeoutMs: 150000, body: JSON.stringify({ messages: this.msgs, context: this.context() }) });
         const blocks = r.content || []; this.msgs.push({ role: 'assistant', content: blocks });
         const t = blocks.filter(b => b.type === 'text').map(b => b.text).join('\n').trim(); if (t) this.shown.push({ role: 'assistant', text: t });
         const uses = blocks.filter(b => b.type === 'tool_use');
@@ -115,7 +125,10 @@ Pagine nascoste: ${[...(a.ui.hidden || []), ...(a.selfUi?.hidden || [])].join(',
         }
         this.msgs.push({ role: 'user', content: results }); this.draw();
       }
-    } catch (e) { this.shown.push({ role: 'assistant', text: '⚠️ ' + (e.message || 'Qualcosa non ha funzionato.') }); this.msgs.pop(); }
+    } catch (e) {
+      const text = e.network && !e.timeout ? 'Server non raggiungibile: controlla che Daily Mate sia acceso e riprova.' : (e.message || 'Qualcosa non ha funzionato.');
+      this.shown.push({ role: 'assistant', text: '⚠️ ' + text }); this.msgs.pop();
+    }
     this.busy = false; this.draw();
     if (wrote) this.refreshPage();
   }

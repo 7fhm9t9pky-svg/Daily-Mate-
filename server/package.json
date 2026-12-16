@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node scripts/supervisor.cjs",
     "start:direct": "node src/index.js",
-    "test": "node --test ../tests/daily-mate.test.mjs"
+    "test": "node --test ../tests/daily-mate.test.mjs ../tests/assistant.test.mjs"
   },
   "dependencies": {
     "express": "^4.19.2"

@@ -38,21 +38,31 @@ export class AuthClient {
 
   async #request(path, options = {}, force = false) {
     if (this.offline && !force) throw netErr();
+    const { timeoutMs = 30000, ...rest } = options;
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), timeoutMs);
     let res;
     try {
       res = await fetch(this.baseUrl + path, {
-        ...options,
+        ...rest,
+        signal: ctl.signal,
         headers: {
           'Content-Type': 'application/json',
           ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}),
           ...(options.headers || {})
         }
       });
-    } catch { throw netErr(); }
+    } catch (e) {
+      if (e?.name === 'AbortError') throw Object.assign(new Error('Il server ci sta mettendo troppo a rispondere: controlla che Daily Mate sia acceso e riprova.'), { network: true, timeout: true });
+      throw netErr();
+    } finally { clearTimeout(timer); }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
+      // Se il server ha risposto con un messaggio suo (es. assistente: chiave/limite/modello),
+      // mostralo: NON e' "server non raggiungibile". Solo 502/503/504 senza messaggio = server giu'.
+      if (data.error) throw Object.assign(new Error(data.error), { status: res.status });
       if (res.status === 502 || res.status === 503 || res.status === 504) throw netErr();
-      throw Object.assign(new Error(data.error || 'Richiesta fallita'), { status: res.status });
+      throw Object.assign(new Error('Richiesta fallita'), { status: res.status });
     }
     return data;
   }
