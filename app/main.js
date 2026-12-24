@@ -51,7 +51,8 @@ function boot() {
   app.start();
   if (auth.offline) {   // server spento: avviso ben visibile (la barra sparisce da sola quando si torna online)
     const bar = document.createElement('div'); bar.className = 'update-bar idle-bar';
-    bar.innerHTML = '<span>📴 Modalità offline: le modifiche restano sul telefono e partono da sole quando il server torna acceso</span>';
+    bar.innerHTML = '<span>📴 Modalità offline: le modifiche restano sul telefono e partono da sole quando il server torna acceso</span><button class="btn ghost" aria-label="Chiudi l\'avviso">✕</button>';
+    bar.querySelector('button').onclick = () => bar.remove();
     document.body.appendChild(bar);
   }
   new UpdateWatcher().start();
