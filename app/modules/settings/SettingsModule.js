@@ -34,7 +34,7 @@ class SettingsView extends Component {
       </div>
       <div class="set-block" id="set-mods">
         <h3>I tuoi moduli</h3>
-        <p class="set-note">Aggiungi solo ciò che ti serve. Nascondere un modulo non cancella i suoi dati. Tieni premuta una riga e trascinala per cambiare l'ordine in Home e nel menu.</p>
+        <p class="set-note">Scegli le scorciatoie da tenere in Home: nel menu laterale le voci restano sempre visibili. Tieni premuta una riga e trascinala per cambiare l'ordine in Home e nel menu.</p>
         <div id="set-mods-list"></div>
       </div>
       <div class="set-block">
@@ -96,8 +96,8 @@ class SettingsView extends Component {
       const order = app.modulePrefs?.order || [];
       const rows = app.moduleCatalog().filter(c => c.id !== 'admin')
         .sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
-      list.innerHTML = rows.map(c => `<div class="mod-row" data-drag-id="${c.id}"><span>${c.icon}</span><span class="grow"><b>${esc(app.label(c.id) || c.title)}</b><small>${esc(c.desc)}</small></span>${c.removable === false ? '<em class="badge">sempre</em>' : `<button class="btn" data-mod-toggle="${c.id}">${app.isHidden(c.id) ? 'Aggiungi' : 'Nascondi'}</button>`}</div>`).join('');
-      list.querySelectorAll('[data-mod-toggle]').forEach(b => { b.onclick = async () => { await app.setModuleEnabled(b.dataset.modToggle, app.isHidden(b.dataset.modToggle)); this.draw(); }; });
+      list.innerHTML = rows.map(c => `<div class="mod-row" data-drag-id="${c.id}"><span>${c.icon}</span><span class="grow"><b>${esc(app.label(c.id) || c.title)}</b><small>${esc(c.desc)}</small></span>${c.removable === false ? '<em class="badge">sempre</em>' : `<button class="btn" data-mod-toggle="${c.id}">${app.onHome(c.id) ? 'Togli dalla Home' : 'Aggiungi alla Home'}</button>`}</div>`).join('');
+      list.querySelectorAll('[data-mod-toggle]').forEach(b => { b.onclick = async () => { await app.setModuleEnabled(b.dataset.modToggle, !app.onHome(b.dataset.modToggle)); this.draw(); }; });
       enableListDnD(list, { onReorder: async (id, ref, where) => { await app.reorderModules(id, ref, where); this.draw(); } });
     }
     body.querySelectorAll('[data-mode]').forEach(b => { b.onclick = async () => { await app.theme.update({ mode: b.dataset.mode }); this.draw(); }; });
