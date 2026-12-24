@@ -41,7 +41,7 @@ export class SharedRepository {
   async #loadShared() {
     if (Date.now() - this.at < 15000) return this.shared;
     try {
-      const r = await this.svc.api(`/api/groups/items/${this.ns}`);
+      const r = await this.svc.auth.cachedJson(`/api/groups/items/${this.ns}`);   // offline: ultima copia salvata sul telefono
       this.shared = r.items.map(d => this.E.fromJSON(d)); this.at = Date.now();
     } catch { /* offline: restano gli ultimi noti */ }
     return this.shared;
