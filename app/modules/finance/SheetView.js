@@ -150,7 +150,8 @@ export class SheetView extends Component {
   }
 
   #tile(la, a, big) {
-    const sign = this.#sign(this.val(a), a);
+    let sign = this.#sign(this.val(a), a);
+    if (this.i === 0 && a === 'C11') sign = this.book.num(0, 'C11') > this.book.num(0, 'B11') ? ' val-pos' : '';   // verde solo se supera "Gia' investiti"
     if (this.#locked(a, null)) {          // calcolo automatico: si vede ma non si tocca (solo admin puo' modificarlo)
       return `<div class="tl auto${big ? ' big' : ''}"><small>${esc(la ? this.disp(la) : '')}</small><b class="${sign.trim()}">${esc(this.disp(a)) || '—'}</b></div>`;
     }

@@ -312,6 +312,18 @@ export class LavoroBook {
       if (i === 0) L = L.filter(x => !(x.t === 'kv' && (x.ta === 'A14' || x.ta === 'A19')));
       if (i === 2) L = L.filter(x => !(x.t === 'list' && x.title === 'Famiglia') && !(x.t === 'stats' && x.items?.[0]?.[0] === 'L4'));
     }
+    if (i === 0) L = L.flatMap(x => {
+      // Altri conti con BPM insieme agli altri, "Saldo spendibile" sotto, senza "Conto principale" (restano solo per l'amministratore)
+      if (x.t === 'kv' && x.ta === 'A14') return [
+        { t: 'stats', title: 'ALTRI CONTI', items: [['B15', 'B16'], ['C15', 'C16'], ['D15', 'D16'], ['A20', 'A21']] },
+        { t: 'stats', items: [['A15', 'A16']] }];
+      if (x.t === 'kv' && x.ta === 'A19') return [];
+      // Soldi in arrivo: solo la paga; i contanti in una categoria a parte
+      if (x.t === 'kv' && x.ta === 'A24') return [
+        { t: 'stats', title: 'SOLDI IN ARRIVO', items: [['B25', 'B26']] },
+        { t: 'stats', title: 'CONTANTI', items: [['A25', 'A26']] }];
+      return [x];
+    });
     const mapped = L.map(x => {
       if (i === 5 && x.t === 'list' && x.labels) {
         const a = this.bankName(0), b = this.bankName(1);

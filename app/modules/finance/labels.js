@@ -7,8 +7,8 @@ export const LABELS = [
   [0, 'A4', 'SOMME', 'IL TUO PATRIMONIO'], [0, 'A5', 'Totale', 'Patrimonio totale'],
   [0, 'A10', 'Investibili', 'Soldi da investire'], [0, 'B10', 'Investiti', 'Già investiti'],
   [0, 'C10', "Ritorno sull'Investimento", 'Valore degli investimenti'], [0, 'D10', 'Differenza', 'Guadagno o perdita'],
-  [0, 'A14', 'ALTRE BANCHE', 'ALTRI CONTI'], [0, 'A15', 'Capitale Personale:', 'Soldi sugli altri conti'], [0, 'A19', 'Banca Prioritaria', 'Conto principale'],
-  [0, 'A24', 'DA VERSARE', 'SOLDI IN ARRIVO'], [0, 'A25', 'Soldi da Parte', 'Messi da parte'], [0, 'B25', 'Lavoro', 'Paga da ricevere'],
+  [0, 'A14', 'ALTRE BANCHE', 'ALTRI CONTI'], [0, 'A15', 'Capitale Personale:', 'Saldo spendibile'], [0, 'A19', 'Banca Prioritaria', 'Conto principale'],
+  [0, 'A24', 'DA VERSARE', 'SOLDI IN ARRIVO'], [0, 'A25', 'Soldi da Parte', 'Contanti'], [0, 'B25', 'Lavoro', 'Paga da ricevere'],
   [0, 'A29', 'IN ENTRATA', 'CREDITI (soldi che ti devono)'], [0, 'A30', 'Nome', 'Chi ti deve soldi'], [0, 'B30', 'Credito da Riscuotere', 'Quanto deve darti'], [0, 'C30', 'Totale Credito', 'Totale crediti'],
   [0, 'B43', 'in uscita:', 'Soldi in uscita'],
   // Investimenti in corso
