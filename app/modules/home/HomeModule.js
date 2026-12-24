@@ -20,7 +20,7 @@ class HomeView extends Component {
     const el = document.createElement('section');
     el.className = 'page home';
     const app = this.m.app, name = app.displayName(), welcome = app.ui?.welcome || '';
-    const show = id => !app.isHidden(id), nm = (id, d) => app.label?.(id) || d;
+    const show = id => app.onHome(id), nm = (id, d) => app.label?.(id) || d;
     const catalog = app.moduleCatalog();
     const enabled = catalog.filter(c => show(c.id) && c.id !== 'home' && c.id !== 'settings' && c.id !== 'admin');
     const order = app.modulePrefs?.order || [];
@@ -28,7 +28,7 @@ class HomeView extends Component {
     const available = catalog.filter(c => !show(c.id) && c.removable !== false);
     const onboard = app.modulePrefs && !app.modulePrefs.onboarded && !app.modulePrefs.grandfathered;
     const tile = c => {
-      if (c.id === 'calendar') return `<div class="big-tile mod-tile" data-drag-id="calendar"><button class="mod-open" data-go="calendar"><h3>${esc(nm('calendar', 'Calendario'))}</h3><div class="bits" id="h-cal"></div></button><button class="mod-x" data-nodrag data-remove="calendar" aria-label="Nascondi modulo">×</button></div>`;
+      if (c.id === 'calendar') return `<div class="big-tile mod-tile" data-drag-id="calendar"><button class="mod-open" data-go="calendar"><h3>${esc(nm('calendar', 'Calendario'))}</h3><div class="bits" id="h-cal"></div></button><button class="mod-x" data-nodrag data-remove="calendar" aria-label="Togli dalla Home">×</button></div>`;
       if (c.id === 'alerts') return `<div class="big-tile mod-tile" data-drag-id="alerts"><button class="mod-open" data-go="alerts"><h3>${esc(nm('alerts', 'Avvisi'))}</h3><div class="bits" id="h-alerts"></div></button><button class="mod-x" data-nodrag data-remove="alerts" aria-label="Nascondi modulo">×</button></div>`;
       if (c.id === 'finance') return `<div class="big-tile mod-tile" data-drag-id="finance"><button class="mod-open" data-go="finance"><h3>${esc(nm('finance', 'Finanze'))}</h3><div id="h-fin"></div></button><button class="mod-x" data-nodrag data-remove="finance" aria-label="Nascondi modulo">×</button></div>`;
       return `<div class="big-tile mod-tile" data-drag-id="${c.id}"><button class="mod-open" data-go="${c.id}"><h3>${c.icon} ${esc(nm(c.id, c.title))}</h3><div class="sub">${esc(c.desc)}</div></button><button class="mod-x" data-nodrag data-remove="${c.id}" aria-label="Nascondi modulo">×</button></div>`;
@@ -61,7 +61,7 @@ class HomeView extends Component {
   }
 
   async afterMount() {
-    if (this.el.querySelector('#h-cal')) this.#drawCalendar(); if (this.el.querySelector('#h-alerts')) this.#drawAlerts(); if (!this.m.app.isHidden('finance')) { this.#drawForecast(); this.m.app.registry.get('finance')?.askDue?.(); }
+    if (this.el.querySelector('#h-cal')) this.#drawCalendar(); if (this.el.querySelector('#h-alerts')) this.#drawAlerts(); if (this.m.app.onHome('finance')) { this.#drawForecast(); this.m.app.registry.get('finance')?.askDue?.(); }
     await this.#drawMonth();
   }
 
@@ -91,7 +91,7 @@ class HomeView extends Component {
   }
 
   async #drawMonth() {
-    const fin = this.m.app.isHidden('finance') ? null : this.m.app.registry.get('finance');
+    const fin = !this.m.app.onHome('finance') ? null : this.m.app.registry.get('finance');
     const d = fin ? await fin.getHomeData(this.month) : null;
     const mese = MES[this.month][0].toUpperCase() + MES[this.month].slice(1);
     const fbox = this.el.querySelector('#h-fin');
