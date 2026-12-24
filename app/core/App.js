@@ -103,19 +103,17 @@ export class App {
   toggleDrawer(open) { this.drawerEl.classList.toggle('open', open); }
 
   /**
-   * Pagine mostrate a questo utente: deve essere un modulo aggiunto
-   * dall'utente (o grandfathered/admin), non nascosto dall'amministratore
-   * (vincolo superiore) ne' dalle scelte selfUi esistenti.
-   * Home e Impostazioni sono sempre visibili.
+   * Barra laterale e schede: tutte le pagine sono sempre visibili, tranne quelle vietate
+   * dall'amministratore o nascoste con le scelte selfUi. Home e Impostazioni sempre.
    */
-  isEnabled(id) {
-    if (id === 'home' || id === 'settings') return true;
-    if (!this.modulePrefs) return true;
-    return this.modulePrefs.enabled.has(id);
-  }
   isHidden(id) {
-    if (id !== 'home' && id !== 'settings' && !this.isEnabled(id)) return true;
     return (this.ui.hidden || []).includes(id) || (id !== 'home' && id !== 'settings' && (this.selfUi?.hidden || []).includes(id));
+  }
+  /** Scorciatoie della Home: solo queste si possono togliere e aggiungere. */
+  onHome(id) {
+    if (this.isHidden(id)) return false;
+    if (id === 'home' || id === 'settings' || !this.modulePrefs) return true;
+    return this.modulePrefs.enabled.has(id);
   }
   /** Catalogo moduli aggiungibili da questo utente (registrati, non vietati dall'admin). */
   moduleCatalog() {
@@ -126,7 +124,7 @@ export class App {
     this.rawModulePrefs = { version: 1, newUser: !!p.newUser, onboarded: p.onboarded, enabled: [...p.enabled], order: p.order, removed: [...p.removed] };
     await this.storage.set('moduleprefs', this.rawModulePrefs);
   }
-  /** Aggiunge/rimuove un modulo: rimuovere nasconde soltanto, i dati restano. */
+  /** Aggiunge/toglie una scorciatoia dalla Home: la pagina resta nella barra laterale. */
   async setModuleEnabled(id, on) {
     const entry = catalogEntry(id);
     if (!entry || entry.removable === false || (this.ui.hidden || []).includes(id)) return false;
