@@ -32,10 +32,10 @@ export class AuthGate {
       <div class="auth-card">
         <h1>Daily Mate</h1>
         <p class="auth-sub">${isSignup ? 'Crea un nuovo account' : 'Accedi al tuo spazio personale'}</p>
-        <form class="auth-form">
+        <form class="auth-form" id="${isSignup ? 'signup-form' : 'login-form'}" method="post" action="/">
           ${isSignup ? '<label class="field"><span>Nome da mostrare</span><input name="displayName" type="text"></label>' : ''}
-          <label class="field"><span>Username</span><input name="username" type="text" required autocomplete="username"></label>
-          <label class="field"><span>Password</span><input name="password" type="password" required minlength="6" autocomplete="${isSignup ? 'new-password' : 'current-password'}"></label>
+          <label class="field"><span>Username</span><input id="username" name="username" type="text" required autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
+          <label class="field"><span>Password</span><input id="password" name="password" type="password" required minlength="6" autocomplete="${isSignup ? 'new-password' : 'current-password'}"></label>
           <p class="auth-error" hidden></p>
           <button class="btn primary" type="submit">${isSignup ? 'Crea account' : 'Accedi'}</button>
         </form>
@@ -53,7 +53,12 @@ export class AuthGate {
       try {
         if (isSignup) await this.auth.signup(fd.get('username'), fd.get('password'), fd.get('displayName'));
         else await this.auth.login(fd.get('username'), fd.get('password'));
+        // Android/Chrome: propone di salvare o aggiornare le credenziali (ignorato dove non supportato)
+        if (window.PasswordCredential) {
+          try { await navigator.credentials.store(new PasswordCredential(form)); } catch { /* non blocca l'accesso */ }
+        }
         root.hidden = true;
+        root.innerHTML = '';   // toglie il modulo dalla pagina: il gestore password capisce che l'accesso è riuscito
         shell.hidden = false;
         this.onReady();
       } catch (err) {
