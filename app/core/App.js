@@ -64,7 +64,7 @@ export class App {
     this.selfUi = (await this.settings.get('selfui')) || {};   // scelte dell'utente (anche fatte con l'assistente): nomi e pagine nascoste
     // Moduli aggiunti dall'utente: i nuovi utenti partono da sola Home+Impostazioni
     // (preferenze create alla registrazione); chi non le ha e' un utente esistente
-    // e mantiene la visibilita' di prima (grandfathering). Admin mai ridotto.
+    // e mantiene la visibilita' di prima (grandfathering). L'admin vede tutto tranne cio' che ha rimosso.
     this.rawModulePrefs = await this.storage.get('moduleprefs');
     this.modulePrefs = normalizeModulePrefs(this.rawModulePrefs, { isAdmin: this.isAdmin() });
     for (const m of this.registry.list()) await m.init?.();
@@ -123,7 +123,7 @@ export class App {
   }
   async #saveModulePrefs() {
     const p = this.modulePrefs;
-    this.rawModulePrefs = { version: 1, newUser: !!p.newUser, onboarded: p.onboarded, enabled: [...p.enabled], order: p.order };
+    this.rawModulePrefs = { version: 1, newUser: !!p.newUser, onboarded: p.onboarded, enabled: [...p.enabled], order: p.order, removed: [...p.removed] };
     await this.storage.set('moduleprefs', this.rawModulePrefs);
   }
   /** Aggiunge/rimuove un modulo: rimuovere nasconde soltanto, i dati restano. */
@@ -131,7 +131,8 @@ export class App {
     const entry = catalogEntry(id);
     if (!entry || entry.removable === false || (this.ui.hidden || []).includes(id)) return false;
     if (!this.modulePrefs) this.modulePrefs = normalizeModulePrefs(null, { isAdmin: this.isAdmin() });
-    if (on) this.modulePrefs.enabled.add(id); else this.modulePrefs.enabled.delete(id);
+    if (on) { this.modulePrefs.enabled.add(id); this.modulePrefs.removed.delete(id); }
+    else { this.modulePrefs.enabled.delete(id); this.modulePrefs.removed.add(id); }
     this.modulePrefs.grandfathered = false;
     await this.#saveModulePrefs();
     this.renderNav();

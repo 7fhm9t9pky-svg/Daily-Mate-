@@ -29,17 +29,18 @@ const uniqValid = list => [...new Set((Array.isArray(list) ? list : []).filter(i
 /**
  * Normalizza le preferenze salvate.
  * - prefs assenti (utente esistente / grandfathering): tutti i moduli visibili come prima.
- * - admin/owner: mai ridotti dalle preferenze.
+ * - admin/owner: vedono tutto, tranne i moduli che hanno rimosso loro (`removed`).
  * - home/settings sempre attivi.
  * Ritorna { grandfathered, onboarded, enabled:Set, order:[id...] }.
  */
 export function normalizeModulePrefs(prefs, { isAdmin = false } = {}) {
   const order = [...uniqValid(prefs?.order), ...MODULE_IDS.filter(id => !uniqValid(prefs?.order).includes(id))];
+  const removed = new Set(uniqValid(prefs?.removed).filter(id => !ALWAYS_ON.includes(id) && id !== 'admin'));
   if (!prefs || typeof prefs !== 'object' || isAdmin) {
-    return { grandfathered: !prefs, newUser: !!prefs?.newUser, onboarded: true, enabled: new Set(MODULE_IDS), order };
+    return { grandfathered: !prefs, newUser: !!prefs?.newUser, onboarded: true, enabled: new Set(MODULE_IDS.filter(id => !removed.has(id))), order, removed };
   }
   const enabled = new Set([...ALWAYS_ON, ...uniqValid(prefs.enabled)]);
-  return { grandfathered: false, newUser: !!prefs.newUser, onboarded: !!prefs.onboarded, enabled, order };
+  return { grandfathered: false, newUser: !!prefs.newUser, onboarded: !!prefs.onboarded, enabled, order, removed };
 }
 
 /** Sposta `id` prima/dopo `refId` in una lista di id; ritorna una nuova lista. */
