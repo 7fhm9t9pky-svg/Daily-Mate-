@@ -188,6 +188,7 @@ class CalendarView extends Component {
       allowDelete: !!item
     });
     if (!result) return;
+    try {
     if (result.__delete) {
       if (item.repeat !== 'none' && occ) {
         const only = confirm(`Questo evento si ripete.\n\nOK = elimina solo il giorno ${fmtShort(occ)}\nAnnulla = elimina tutte le ripetizioni`);
@@ -203,6 +204,10 @@ class CalendarView extends Component {
       if (!ev.allDay && (!ev.end || timeToMin(ev.end) <= timeToMin(ev.start))) ev.end = minToTime(Math.min(timeToMin(ev.start) + 60, 1439));
       await this.m.repo.save(ev);
       if (ev.repeat === 'none') this.date = ev.date;
+    }
+    } catch (e) {
+      if (!e.network) throw e;
+      alert('Gli eventi condivisi con un gruppo si possono modificare solo con il server acceso. Quelli privati si salvano anche offline.');
     }
     await this.draw();
   }
