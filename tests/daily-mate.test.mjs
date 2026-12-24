@@ -5,6 +5,7 @@ import { newUserModulePrefs, normalizeModulePrefs, reorderIds } from '../app/cor
 import { baseSheetVisible, visualOrder, reorderSheets } from '../app/modules/finance/sheetPrefs.js';
 import { sanitizeSeedForUser } from '../server/src/seed/sanitize.js';
 import { wealthTotals, convert } from '../app/modules/finance/wealth.js';
+import { updateWeeklySnapshot, periodReport, humanizeFormula, mondayIso } from '../app/modules/finance/report.js';
 
 test('nuovo utente: sola Home + Impostazioni, non onboarded', () => {
   const p = normalizeModulePrefs(newUserModulePrefs());
@@ -97,4 +98,34 @@ test('multi-valuta: totale nella valuta base scelta, conti in valute diverse', (
   assert.ok(Math.abs(T.total - 1870) < 0.01, 'totale USD ' + T.total);
   assert.equal(convert(100, 'EUR', 'USD', rates, {}), 110);
   assert.equal(convert(100, 'XXX', 'USD', rates, {}), null);
+});
+
+test('rapportino settimanale: settimana in corso segue, chiusa si ferma', () => {
+  const snap = {};
+  assert.equal(mondayIso(new Date(2026, 11, 21)), '2026-12-21'); // lunedi'
+  updateWeeklySnapshot(snap, 1000, new Date(2026, 11, 21));
+  updateWeeklySnapshot(snap, 1100, new Date(2026, 11, 23));
+  assert.deepEqual(snap.w, { closed: [], wk: '2026-12-21', v: 1100 });
+  updateWeeklySnapshot(snap, 900, new Date(2026, 11, 28));
+  assert.deepEqual(snap.w.closed, [{ d: '2026-12-21', v: 1100 }]);
+  assert.equal(snap.w.v, 900);
+});
+
+test('rapportino: variazioni e totale, stesso calcolo per settimana e mese', () => {
+  const r = periodReport([{ label: 'a', v: 100 }, { label: 'b', v: 130 }, { label: 'c', v: 90 }]);
+  assert.deepEqual(r.rows.map(x => x.delta), [null, 30, -40]);
+  assert.equal(r.totalDelta, -10);
+  assert.equal(r.latest.v, 90);
+});
+
+test('formule admin: nomi campo invece di C5/H4, formula salvata intatta', () => {
+  const seed = JSON.parse(fs.readFileSync(new URL('../server/seed/lavoro-template.json', import.meta.url), 'utf8'));
+  // Entrate/Uscite mensili: =B22+C22 -> Entrate BPM + Entrate TR (nomi banca di fabbrica)
+  assert.equal(humanizeFormula(seed.sheets[5].cells.D22, seed.sheets, seed.layout, 5, 'D22'), '=Entrate BPM + Entrate TR');
+  assert.equal(humanizeFormula(seed.sheets[5].cells.H22, seed.sheets, seed.layout, 5, 'H22'), '=Tot Entrate - Tot Uscite');
+  // cross-scheda e intervallo: niente indirizzi cella nel testo mostrato
+  const h = humanizeFormula(seed.sheets[0].cells.A6, seed.sheets, seed.layout, 0, 'A6');
+  assert.ok(!/\$?[A-Z]{1,3}\$?\d+/.test(h), h);
+  assert.match(h, /Investiti/);
+  assert.equal(seed.sheets[5].cells.D22, '=B22+C22');
 });

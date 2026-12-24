@@ -244,6 +244,8 @@ Aggiornamenti: il server chiede l'ultima versione direttamente a git (sempre agg
 Storico settimanale investimenti: l'ultima riga segue l'Andamento % degli Investimenti aperti; ogni lunedì si ferma, scorre su e la settimana più vecchia sparisce (8 settimane chiuse + quella in corso).
 Il grafico settimanale si chiama ora 'Andamento investimenti'; le settimane passate scritte a mano diventano lo storico.
 
+Rapportino patrimonio (in Storico patrimonio): settimanale e mensile allineati nella stessa carta, senza duplicare schede. Il mensile riusa lo storico mese per mese gia' esistente; il settimanale segue il patrimonio totale nella settimana in corso e si ferma a fine settimana (ultime 12 chiuse). Valori in bianco sul tema scuro, variazioni positive verdi e negative rosse, con totale delle variazioni. Le caselle con formule non sono cliccabili per gli utenti e le formule non vengono mostrate; l'amministratore puo' modificarle e nella sua anteprima i riferimenti sono nomi di campo (es. Entrate BPM + Entrate TR), mentre la formula salvata resta quella originale.
+
 Prospettiva: aggiunta la stima del patrimonio totale (soldi dopo le spese + da incassare + investimenti proiettati con la tendenza settimanale).
 
 ## Resoconto spese fisse

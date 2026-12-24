@@ -18,7 +18,8 @@ const MESI3 = ['gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', 'o
 
 /** Grafici "pronti" che si possono scegliere nella pagina Attività. */
 export const SERIES_CATALOG = {
-  patrimonio:   { title: 'Patrimonio', unit: 'eur' },
+  patrimonio:   { title: 'Patrimonio mensile', unit: 'eur' },
+  patrimonioSettimanale: { title: 'Patrimonio settimanale', unit: 'eur' },
   investimenti: { title: 'Investimenti', unit: 'pct' },
   entrate:      { title: 'Entrate', unit: 'eur' },
   uscite:       { title: 'Uscite', unit: 'eur', goodDown: true },
@@ -153,7 +154,12 @@ export class FinanceModule extends Module {
           return ((b.num(5, x + r) || 0) + (b.num(5, y + r) || 0)) || null;
         };
         const monthly = fn => Array.from({ length: 12 }, (_, m) => fn(m)).map((v, m) => v == null ? null : { l: MESI3[m], v, m }).filter(Boolean);
-        if (def.key === 'patrimonio') {
+        if (def.key === 'patrimonioSettimanale') {
+          const w = b.st.snap.w;
+          out.points = [...(w?.closed || []), ...(w ? [{ d: w.wk, v: w.v }] : [])]
+            .map(e => ({ l: e.d.slice(8) + '/' + e.d.slice(5, 7), v: e.v }));
+          out.head = { value: w?.v ?? null, sub: 'settimana in corso' };
+        } else if (def.key === 'patrimonio') {
           out.points = monthly(m => b.num(4, 'B' + (29 + m)));
           if (b.useWealth()) await b.loadRates();
           out.head = { value: b.useWealth() ? b.wealthTotals().total : b.num(0, 'A6'), sub: 'oggi' };

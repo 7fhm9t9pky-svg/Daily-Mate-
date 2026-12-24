@@ -4,6 +4,7 @@ import { wealthTotals, money, convert } from './wealth.js';
 import { workTotals } from './worktotals.js';
 import { applyLabels } from './labels.js';
 import { migratePays } from './pays.js';
+import { updateWeeklySnapshot, periodReport, humanizeFormula } from './report.js';
 
 export const MES = ['gennaio','febbraio','marzo','aprile','maggio','giugno','luglio','agosto','settembre','ottobre','novembre','dicembre'];
 
@@ -37,7 +38,7 @@ export class LavoroBook {
       cfg: Object.assign({ banks: null, rate: '' }, saved?.cfg),                  // Configurazione: banche, paga standard
       wealth: Object.assign({ base: 'EUR', items: [], credits: [], ov: {} }, saved?.wealth),     // "Patrimonio" degli utenti
       fixed: Object.assign({ done: {}, watch: {}, log: [] }, saved?.fixed || {}),     // spese fisse: scadenze gia' gestite e resoconto dei pagamenti
-      snap: Object.assign({ m: {}, y: {}, last: null, inv: null }, saved?.snap || {}),       // patrimonio mese per mese / anno per anno (si ferma da solo quando il periodo finisce)
+      snap: Object.assign({ m: {}, y: {}, w: null, last: null, inv: null }, saved?.snap || {}), // patrimonio settimana/mese/anno (il periodo chiuso si ferma da solo)
       exp: Object.assign({ sel: { switch: true, cantiere: true }, from: '', to: '' }, saved?.exp || {}),
       sheetPrefs: saved?.sheetPrefs || null   // { enabled:[indici], order:[indici] } visibilita'/ordine visuale schede
     };
@@ -134,6 +135,7 @@ export class LavoroBook {
       let live = this.useWealth() ? this.wealthTotals('EUR').total : this.num(0, 'A6');
       if (typeof live !== 'number' || !isFinite(live)) return;
       live = Math.round(live * 100) / 100;
+      const weeklyChanged = updateWeeklySnapshot(S, live, now);   // rapportino settimanale, allineato a quello mensile qui sotto
       const Y = now.getFullYear(), M = now.getMonth(), ym = Y + '-' + String(M + 1).padStart(2, '0');
       const before = JSON.stringify([S.m, S.y, S.last && [S.last.ym, S.last.v]]) + (S.last && Number(S.last.ym.slice(0, 4)) < Y ? 'x' : '');
       if (S.last) {   // mesi/anni trascorsi dall'ultima volta: restano fermi all'ultimo valore noto
@@ -145,7 +147,7 @@ export class LavoroBook {
         }
       }
       S.m[ym] = live; S.y[Y] = live; S.last = { ym, v: live };
-      if (JSON.stringify([S.m, S.y, [S.last.ym, S.last.v]]) !== before) this.onChange?.(this.st);
+      if (weeklyChanged || JSON.stringify([S.m, S.y, [S.last.ym, S.last.v]]) !== before) this.onChange?.(this.st);
       // scrive nelle caselle (mesi dell'anno corrente e riga dell'anno)
       for (let m = 0; m < 12; m++) {
         const v = S.m[Y + '-' + String(m + 1).padStart(2, '0')], a = 'B' + (29 + m);
@@ -310,7 +312,7 @@ export class LavoroBook {
       if (i === 0) L = L.filter(x => !(x.t === 'kv' && (x.ta === 'A14' || x.ta === 'A19')));
       if (i === 2) L = L.filter(x => !(x.t === 'list' && x.title === 'Famiglia') && !(x.t === 'stats' && x.items?.[0]?.[0] === 'L4'));
     }
-    return L.map(x => {
+    const mapped = L.map(x => {
       if (i === 5 && x.t === 'list' && x.labels) {
         const a = this.bankName(0), b = this.bankName(1);
         return { ...x, labels: { ...x.labels, B: 'Entrate ' + a, C: 'Entrate ' + b, E: 'Uscite ' + a, F: 'Uscite ' + b } };
@@ -320,8 +322,22 @@ export class LavoroBook {
       if (i === 5 && x.t === 'list' && x.r1 === 3) return { ...x, r2: 18, sortKey: true, years: true };
       return x;
     });
+    return i === 4 ? [{ t: 'report' }, ...mapped] : mapped;   // rapportino unico: settimanale + mensile esistente, senza duplicare schede
   }
   get charts() { return this.D.charts; }
+
+  /** Rapportino allineato: settimane da snap.w, mesi dal mensile gia' esistente snap.m. */
+  reportData(now = new Date()) {
+    const S = this.st.snap, Y = now.getFullYear();
+    const fmtDay = iso => { const d = new Date(iso + 'T12:00:00'); return d.getDate() + '/' + (d.getMonth() + 1); };
+    const weekly = periodReport([...(S.w?.closed || []), ...(S.w ? [{ d: S.w.wk, v: S.w.v }] : [])]
+      .map(e => ({ label: 'Sett. ' + fmtDay(e.d), v: e.v })));
+    const monthly = periodReport(MES.map((label, m) => ({ label, v: S.m[Y + '-' + String(m + 1).padStart(2, '0')] })));
+    return { weekly, monthly };
+  }
+
+  /** Formula con i nomi dei campi (solo visualizzazione admin; quella salvata resta com'e'). */
+  humanFormula(i, a) { return humanizeFormula(this.D.sheets[i]?.cells[a], this.D.sheets, this.D.layout, i, a); }
 
   val(i, a) { return this.eng.get(this.D.sheets[i].name, a); }
 

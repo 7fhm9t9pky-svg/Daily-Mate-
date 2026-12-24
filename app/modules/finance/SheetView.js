@@ -89,7 +89,8 @@ export class SheetView extends Component {
     const s = this.s; let h = '';
     if (!this.book.isCustom(this.i) && SHEET_HELP[this.i]) h += `<p class="lead">${esc(SHEET_HELP[this.i])}</p>`;
     for (const x of this.book.layoutFor(this.i)) {
-      if (x.t === 'hero') h += this.#hero(x);
+      if (x.t === 'report') h += this.#report();
+      else if (x.t === 'hero') h += this.#hero(x);
       else if (x.t === 'text') h += `<h2 class="s">${esc(this.disp(x.ta))}</h2>`;
       else if (x.t === 'hint') h += `<p class="hint">💡 ${esc(x.text)}</p>`;
       else if (x.t === 'bars') h += this.#bars(x);
@@ -115,6 +116,23 @@ export class SheetView extends Component {
     void s;
   }
 
+  #sign(v, a = null) { const f = a ? this.s.fmt[a] : '#,##0.00'; return typeof v === 'number' && /0\.00|%/.test(f || '') ? (v > 0 ? ' val-pos' : v < 0 ? ' val-neg' : '') : ''; }
+
+  /** Rapportino unico settimanale/mensile: stessa grafica, valori bianchi (tema scuro), variazioni verde/rosso. Non cliccabile. */
+  #report() {
+    const eur = v => v == null ? '—' : new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(v);
+    const sec = (title, r, note) => {
+      const rows = r.rows.slice(-8).map(x => `<div class="rep-row"><span>${esc(x.label)}</span><b class="rep-val">${esc(eur(x.v))}</b><b class="rep-delta${this.#sign(x.delta)}">${x.delta == null ? '—' : esc((x.delta > 0 ? '+' : '') + eur(x.delta))}</b></div>`).join('');
+      return `<section class="rep-sec"><div class="rep-head"><h3>${title}</h3><b class="rep-val">${esc(eur(r.latest?.v))}</b></div>
+        <p class="rep-note">${note}</p>${rows || '<p class="empty-s">Ancora nessun dato: si riempie da solo usando l’app.</p>'}
+        <div class="rep-row rep-total"><span>Totale variazioni</span><b></b><b class="rep-delta${this.#sign(r.totalDelta)}">${r.totalDelta == null ? '—' : esc((r.totalDelta > 0 ? '+' : '') + eur(r.totalDelta))}</b></div></section>`;
+    };
+    const d = this.book.reportData();
+    return `<div class="report-card"><h2>Rapportino patrimonio</h2>
+      ${sec('Settimanale', d.weekly, 'Settimana in corso aggiornata, chiuse ferme a fine settimana.')}
+      ${sec('Mensile', d.monthly, 'Mese in corso aggiornato, chiusi fermi a fine mese (rapportino già esistente).')}</div>`;
+  }
+
   #hero(x) {
     const txt = this.i === 0 ? this.title : this.disp(x.ta);   // Patrimonio: niente saluto (c'e' gia' nella Home)
     const id = this.reg({ f: [x.ta], lab: { [x.ta]: 'Titolo' } });
@@ -132,11 +150,12 @@ export class SheetView extends Component {
   }
 
   #tile(la, a, big) {
-    if (this.#locked(a, null)) {          // calcolo automatico: si vede ma non si tocca
-      return `<div class="tl auto${big ? ' big' : ''}"><small>${esc(la ? this.disp(la) : '')}</small><b>${esc(this.disp(a)) || '—'}</b></div>`;
+    const sign = this.#sign(this.val(a), a);
+    if (this.#locked(a, null)) {          // calcolo automatico: si vede ma non si tocca (solo admin puo' modificarlo)
+      return `<div class="tl auto${big ? ' big' : ''}"><small>${esc(la ? this.disp(la) : '')}</small><b class="${sign.trim()}">${esc(this.disp(a)) || '—'}</b></div>`;
     }
     const id = this.reg({ f: [a], lab: { [a]: la ? this.disp(la) : a } });
-    return `<div class="tl${big ? ' big' : ''}" data-k="${id}"><small>${esc(la ? this.disp(la) : '')}</small><b>${esc(this.disp(a)) || '—'}</b></div>`;
+    return `<div class="tl${big ? ' big' : ''}" data-k="${id}"><small>${esc(la ? this.disp(la) : '')}</small><b class="${sign.trim()}">${esc(this.disp(a)) || '—'}</b></div>`;
   }
 
   #list(x) {
@@ -160,12 +179,15 @@ export class SheetView extends Component {
         if (v == null || v === '') return null;
         if (isFormula(raw) && v === 0) return null;
         const cl = (x.cf ? this.#cfClass(bk.cn(c), r, v) : '') || '';
-        return { c, txt: bk.inCur(this.i, a, v) ?? bk.fmt(v, s.fmt[a]), cl: cl + (v instanceof bk.Err ? ' e' : ''), l: typeof v === 'string' && v.length > 22 };
+        return { c, txt: bk.inCur(this.i, a, v) ?? bk.fmt(v, s.fmt[a]), cl: cl + this.#sign(v, a) + (v instanceof bk.Err ? ' e' : ''), l: typeof v === 'string' && v.length > 22 };
       }).filter(Boolean);
-      const id = this.reg({ f: flds, lab, title: top || this.title, choices: x.choices });
       const title = bk.fmt(kv, s.fmt[x.key + r]);
-      if (chips.length <= 1) h += `<div class="it ln" data-k="${id}"><span>${esc(title) || '—'}</span><b>${chips[0] ? esc(chips[0].txt) : ''}</b></div>`;
-      else h += `<div class="it" data-k="${id}">${cap ? `<small>${esc(cap)}</small>` : ''}<h4>${esc(title) || '—'}</h4><div class="gr">${chips.map(k => `<div class="c ${k.cl}${k.l ? ' w' : ''}"><small>${esc(lab[k.c])}</small><b>${esc(k.txt)}</b></div>`).join('')}</div></div>`;
+      // riga di soli calcoli: non cliccabile, niente formule a vista (l'admin resta libero di modificarla)
+      const editable = flds.some(a => !this.#locked(a, null));
+      const id = editable ? this.reg({ f: flds, lab, title: top || this.title, choices: x.choices }) : null;
+      const attrs = editable ? ` data-k="${id}"` : ' aria-disabled="true"';
+      if (chips.length <= 1) h += `<div class="it ln${editable ? '' : ' auto'}"${attrs}><span>${esc(title) || '—'}</span><b class="${chips[0] ? chips[0].cl.trim() : ''}">${chips[0] ? esc(chips[0].txt) : ''}</b></div>`;
+      else h += `<div class="it${editable ? '' : ' auto'}"${attrs}>${cap ? `<small>${esc(cap)}</small>` : ''}<h4>${esc(title) || '—'}</h4><div class="gr">${chips.map(k => `<div class="c ${k.cl}${k.l ? ' w' : ''}"><small>${esc(lab[k.c])}</small><b>${esc(k.txt)}</b></div>`).join('')}</div></div>`;
     }
     if (!rowsN.length && x.empty) h += `<p class="empty-s">${esc(x.empty)}</p>`;
     h += '</div>';
@@ -266,7 +288,7 @@ export class SheetView extends Component {
   /** Calcoli automatici: bloccati per gli utenti nelle schede di fabbrica, sempre bloccati nelle pagine create con i modelli. */
   #locked(a, add) {
     const custom = this.book.isCustom(this.i);
-    if (!custom && this.book.app?.isOwner?.()) return false;
+    if (this.book.app?.isOwner?.()) return false;   // amministratore: puo' sempre modificare, anche le formule
     let raw = this.s.cells[a];
     if (raw == null && add) raw = this.#refFormula(add.x, a.replace(/\d+/, ''), add.r);
     return custom ? isFormula(raw) : isDependent(raw);
@@ -276,7 +298,7 @@ export class SheetView extends Component {
     const s = this.s, bk = this.book, i = this.i;
     const overlay = document.createElement('div');
     overlay.className = 'modal-overlay';
-    const fields = flds.map(a => {
+    const fields = flds.filter(a => !this.#locked(a, add)).map(a => {
       const raw0 = s.cells[a], raw = /^=-?\d+(\.\d+)?$/.test(raw0 ?? '') ? Number(raw0.slice(1)) : raw0, f = s.fmt[a] || (raw == null && !add?.x.years ? this.#colFmt(a) : undefined), dm = isDateFmt(f) && !isFormula(raw);
       let v = raw == null ? '' : dm && typeof raw === 'number' ? serialToDate(raw).toISOString().slice(0, 10) : typeof raw === 'number' ? String(raw).replace('.', ',') : raw;
       const col = a.replace(/\d+/, '');
@@ -285,7 +307,6 @@ export class SheetView extends Component {
         if (d === '@today') { const n = new Date(); v = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`; } else if (d != null) v = d;
       }
       const label = esc(lab[a] || lab[col] || a);
-      if (this.#locked(a, add)) return `<label class="fl"><span>${label}</span><input data-a="${a}" data-lock="1" type="text" value="" placeholder="Calcolato automaticamente" disabled><em></em></label>`;
       if (choices?.[col] && !isFormula(raw)) {
         const opts = ['', ...choices[col]]; if (v && !opts.includes(v)) opts.push(v);
         return `<label class="fl"><span>${label}</span><select data-a="${a}" data-f="">${opts.map(o => `<option value="${esc(o)}"${o === v ? ' selected' : ''}>${esc(o || 'Scegli…')}</option>`).join('')}</select><em></em></label>`;
@@ -321,7 +342,7 @@ export class SheetView extends Component {
         if (cur !== 'EUR' && typeof v === 'number') { const e = convert(v, cur, 'EUR', bk.rates, bk.st.wealth.ov); em.textContent = e == null ? 'Cambio non disponibile: controlla la connessione' : `≈ ${new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(e)} (i totali sono in euro)`; } else em.textContent = '';
         return;
       }
-      if (typeof v === 'string' && v[0] === '=') { try { em.textContent = '= ' + bk.preview(i, a, v); } catch { em.textContent = 'Formula non valida'; } } else em.textContent = '';
+      if (typeof v === 'string' && v[0] === '=') { try { em.textContent = bk.humanFormula(i, a) && v === s.cells[a] ? `${bk.humanFormula(i, a)} = ${bk.preview(i, a, v)}` : '= ' + bk.preview(i, a, v); } catch { em.textContent = 'Formula non valida'; } } else em.textContent = '';
     };
     overlay.querySelectorAll('[data-cur]').forEach(sel => sel.addEventListener('change', () => preview(overlay.querySelector(`[data-a="${sel.dataset.cur}"]`))));
     if (overlay.querySelector('[data-cur]')) bk.loadRates().then(() => inputs.forEach(preview));
