@@ -316,7 +316,7 @@ export class LavoroBook {
       // Altri conti con BPM insieme agli altri, "Saldo spendibile" sotto, senza "Conto principale" (restano solo per l'amministratore)
       if (x.t === 'kv' && x.ta === 'A14') return [
         { t: 'stats', title: 'ALTRI CONTI', items: [['B15', 'B16'], ['C15', 'C16'], ['D15', 'D16'], ['A20', 'A21']] },
-        { t: 'stats', items: [['A15', 'A16']] }];
+        { t: 'stats', title: 'SALDO SPENDIBILE', items: [['A15', 'A16']] }];
       if (x.t === 'kv' && x.ta === 'A19') return [];
       // Soldi in arrivo: solo la paga; i contanti in una categoria a parte
       if (x.t === 'kv' && x.ta === 'A24') return [
